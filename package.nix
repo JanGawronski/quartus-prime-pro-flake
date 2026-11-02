@@ -76,7 +76,7 @@ buildFHSEnv rec {
 
   multiPkgs = pkgs: with pkgs;
     let
-      freetype = pkgs.freetype.override { libpng = libpng12; };
+      freetype = pkgs.freetype.override { inherit libpng; };
       fontconfig = pkgs.fontconfig.override { inherit freetype; };
       libxft = pkgs.libxft.override { inherit freetype fontconfig; };
     in
@@ -84,7 +84,7 @@ buildFHSEnv rec {
       # questa requirements
       libxml2
       ncurses5
-      unixODBC
+      unixodbc
       libxft
       # common requirements
       freetype
