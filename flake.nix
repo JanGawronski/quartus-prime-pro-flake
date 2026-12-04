@@ -16,6 +16,7 @@
       quartus-prime-pro = pkgs.callPackage ./package.nix {
         withQuesta = false;
         supportedDevices = [ "Agilex 3" ];
+        localTar = "/home/user/quartusdownloads/Quartus-pro-25.3.1.100-linux-complete.tar";
       };
 
     in {
@@ -27,12 +28,14 @@
         quartus-with-questa = pkgs.callPackage ./package.nix {
           withQuesta = true;
           supportedDevices = [ "Agilex 3" ];
+          localTar = "/home/user/quartusdownloads/Quartus-pro-25.3.1.100-linux-complete.tar";
         };
 
         # Just the unwrapped installation
         quartus-unwrapped = pkgs.callPackage ./quartus.nix {
           withQuesta = false;
           supportedDevices = [ "Agilex 3" ];
+          localTar = "/home/user/quartusdownloads/Quartus-pro-25.3.1.100-linux-complete.tar";
         };
       };
 
@@ -125,14 +128,7 @@
           };
 
           config = lib.mkIf cfg.enable {
-            # Build package with user's configuration
-            environment.systemPackages = [ 
-              (pkgs.callPackage ./package.nix {
-                inherit (cfg) withQuesta withDSPBuilder withRiscFree withHelp 
-                              withProgrammer withEmbedded withEdaSimlib withEdaCdclib
-                              withFlexlm withPTA supportedDevices;
-              })
-            ];
+            environment.systemPackages = [ cfg.package ];
             
             # USB Blaster udev rules for FPGA programming
             services.udev.extraRules = ''

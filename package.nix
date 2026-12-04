@@ -19,10 +19,11 @@
   withFlexlm ? false,
   withPTA ? false,
   supportedDevices ? [ "Agilex 3" ],
+  localTar ? null,
   unwrapped ? callPackage ./quartus.nix { 
     inherit supportedDevices withQuesta withDSPBuilder withRiscFree 
             withHelp withProgrammer withEmbedded withEdaSimlib withEdaCdclib
-            withFlexlm withPTA;
+            withFlexlm withPTA localTar;
   },
   extraProfile ? "",
 }:

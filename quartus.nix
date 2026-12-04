@@ -18,6 +18,7 @@
   withFlexlm ? false,
   withPTA ? false,
   supportedDevices ? [ "Agilex 3" ],
+  localTar ? null,
 }:
 
 let
@@ -43,38 +44,38 @@ let
   };
 
   # Main Quartus installer
-  mainInstaller = download {
+  mainInstaller = if localTar == null then download {
     name = "QuartusProSetup-${version}-linux.run";
     sha256 = "sha256-MrRJE7LrHrHv87ECz/M7BsW6KjUukxTHcBW611uLSOY=";
-  };
+  } else null;
 
   # Optional installers (only download if enabled)
-  questaInstaller = download {
+  questaInstaller = if localTar == null then download {
     name = "QuestaSetup-${version}-linux.run";
     sha256 = "sha256-SD/Q7OCHdeB/nGD+GBB3L33ib3LPfsbnNK3jlHnD8so=";
-  };
+  } else null;
 
-  flexlmInstaller = download {
+  flexlmInstaller = if localTar == null then download {
     name = "FlexlmSetup-${version}-linux.run";
     sha256 = "sha256-rCWRsTw0pTqbJow0K4KGhdubnTNKF/hc0qC+pTwRqeI=";
-  };
+  } else null;
 
-  ptaInstaller = download {
+  ptaInstaller = if localTar == null then download {
     name = "pta-${version}-linux.run";
     sha256 = "sha256-s1ny0mISQpuvS6vISnR/F+P0yjg5NoJfCW25WGYVQrg=";
-  };
+  } else null;
 
   # Required Quartus component files
-  quartusPart2 = download {
+  quartusPart2 = if localTar == null then download {
     name = "QuartusProSetup-part2-${version}-linux.qdz";
     sha256 = "sha256-tgTWh3GY/V386uSdhz5MuO9szLGAqbK5puureeYoT4Q=";
-  };
+  } else null;
 
   # Device support files
-  agilexCommon = download {
+  agilexCommon = if localTar == null then download {
     name = "agilex_common-${version}.qdz";
     sha256 = "sha256-zOq+GI9pzB3Jk9tNWGxxqK2OB1nqvwKnwLq2q+h1w0o=";
-  };
+  } else null;
 
   componentHashes = {
     "agilex3" = "sha256-T20HtA1ya/7/VqbklSorSegmQ1sm/JK70rWz++SyFLY=";
@@ -82,20 +83,25 @@ let
     "agilex7" = "sha256-bLRdRPcdjLfnqtFpaJr8Jz6icko8niHgjjSr/D6V/rQ=";
   };
 
-  deviceComponents = map (id: download {
+  deviceComponents = if localTar == null then map (id: download {
     name = "${id}-${version}.qdz";
     sha256 = lib.getAttr id componentHashes;
-  }) (lib.attrValues supportedDeviceIds);
+  }) (lib.attrValues supportedDeviceIds) else [];
 
   # All components to copy
-  allComponents = [ quartusPart2 agilexCommon ] ++ deviceComponents;
+  allComponents = if localTar == null then [ quartusPart2 agilexCommon ] ++ deviceComponents else [];
 
 in
 stdenv.mkDerivation {
   inherit version;
   pname = "quartus-prime-pro-unwrapped";
+  src = if localTar == null then null else builtins.path {
+    path = localTar;
+    name = builtins.baseNameOf localTar;
+  };
 
   nativeBuildInputs = [ autoPatchelfHook makeWrapper unstick unzip ];
+  dontUnpack = true;
 
   buildCommand =
     let
@@ -119,6 +125,42 @@ stdenv.mkDerivation {
       ++ (lib.attrValues unsupportedDeviceIds);
     in
     ''
+      ${lib.optionalString (localTar != null) ''
+        echo "Extracting local Quartus installer archive..."
+        tar -xf "$src" -C $TEMP
+
+        chmod u+w,+x $TEMP/components/QuartusProSetup-${version}-linux.run
+        patchelf --interpreter $(cat $NIX_CC/nix-support/dynamic-linker) $TEMP/components/QuartusProSetup-${version}-linux.run
+
+        cp $TEMP/components/QuartusProSetup-part2-${version}-linux.qdz $TEMP/
+        cp $TEMP/components/agilex_common-${version}.qdz $TEMP/
+        ${lib.concatMapStringsSep "\n" (id:
+          "cp $TEMP/components/${id}-${version}.qdz $TEMP/"
+        ) (lib.attrValues supportedDeviceIds)}
+        ${lib.optionalString withQuesta ''
+          cp $TEMP/components/QuestaSetup-${version}-linux.run $TEMP/
+          chmod u+w,+x $TEMP/QuestaSetup-${version}-linux.run
+          patchelf --interpreter $(cat $NIX_CC/nix-support/dynamic-linker) $TEMP/QuestaSetup-${version}-linux.run
+        ''}
+
+        unstick $TEMP/components/QuartusProSetup-${version}-linux.run \
+          --disable-components ${lib.concatStringsSep "," disabledComponents} \
+          --mode unattended \
+          --installdir $out \
+          --accept_eula 1
+
+          sed -i 's/--run_default_mode_op/--run_default_mode_op --parallel=off/g' \
+            $out/quartus/common/tcl/internal/flow/ipgenerate_task.tcl \
+            $out/quartus/common/tcl/internal/flow/dni_ipgenerate_task.tcl \
+            $out/quartus/common/tcl/internal/flow/ds_ipgenerate_task.tcl
+
+          sed -i 's/set parallel 1/set parallel 0/' \
+            $out/quartus/common/tcl/internal/ipg/ipg_default_script.tcl
+
+          sed -i 's/::ipg::create_qsys_generation_report \$all_generation_info \$revision_name/# Disabled: broken IPG reporting database integration/' \
+            $out/quartus/common/tcl/internal/ipg/ipg_default_script.tcl
+      ''}
+      ${lib.optionalString (localTar == null) ''
       echo "Setting up Quartus Pro ${version} installer..."
       echo "Device support: ${lib.concatStringsSep ", " supportedDevices}"
       ${lib.optionalString withQuesta "echo 'Including Questa simulator'"}
@@ -141,6 +183,7 @@ stdenv.mkDerivation {
         --mode unattended \
         --installdir $out \
         --accept_eula 1
+      ''}
 
       echo "Cleaning up installation..."
       rm -rf $out/uninstall $out/logs
